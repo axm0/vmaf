@@ -36,6 +36,8 @@
 #if HAVE_AVX512
 #include "feature/x86/adm_avx512.h"
 #endif
+#elif ARCH_AARCH64
+#include "feature/arm64/adm_neon.h"
 #endif
 
 #include "adm_ref.c"
@@ -74,7 +76,7 @@ typedef float (*adm_csf_den_s123_fn)(const i4_adm_dwt_band_t *src, int scale,
                                       double adm_csf_diag_scale,
                                       double adm_noise_weight);
 
-#if ARCH_X86
+#if ARCH_X86 || ARCH_AARCH64
 typedef void (*adm_decouple_row_fn)(AdmBuffer *buf, int src_row, int dst_row, int left, int right, int stride,
                                     double adm_enhn_gain_limit, int32_t *adm_div_lookup);
 typedef void (*adm_den_row_fn)(const adm_dwt_band_t *src, int row, int left, int right, int src_stride,
@@ -209,9 +211,13 @@ static float adm_csf_den_s123_##isa(const i4_adm_dwt_band_t *src, int scale, int
 { return den_s123_rows(adm_csf_den_s123_##isa##_row, src, scale, w, h, src_stride, nvd, display_height, mode, \
                        csf_scale, csf_diag_scale, noise_weight); }
 
+#if ARCH_X86
 ROW_WRAPPERS(avx2)
 #if HAVE_AVX512
 ROW_WRAPPERS(avx512)
+#endif
+#else
+ROW_WRAPPERS(neon)
 #endif
 #endif
 
@@ -226,25 +232,30 @@ static adm_dwt2_8_fn get_dwt2_8(unsigned cpu_flags, int w)
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_dwt2_8_avx512;
 #endif
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_dwt2_8_neon;
 #endif
     return fn;
 }
 
 static adm_dwt2_16_fn get_dwt2_16(unsigned cpu_flags)
 {
-#if ARCH_X86
     adm_dwt2_16_fn fn = adm_dwt2_16;
+#if ARCH_X86
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX2)
         fn = adm_dwt2_16_avx2;
 #if HAVE_AVX512
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_dwt2_16_avx512;
 #endif
-    return fn;
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_dwt2_16_neon;
 #else
     (void) cpu_flags;
-    return 0;
 #endif
+    return fn;
 }
 
 static adm_decouple_fn get_decouple(unsigned cpu_flags)
@@ -257,6 +268,9 @@ static adm_decouple_fn get_decouple(unsigned cpu_flags)
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_decouple_avx512;
 #endif
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_decouple_neon;
 #else
     (void) cpu_flags;
 #endif
@@ -277,70 +291,78 @@ static AdmState dispatch_state(unsigned cpu_flags, bool approx, int bpc)
 
 static adm_decouple_fn get_decouple_s123(unsigned cpu_flags)
 {
-#if ARCH_X86
     adm_decouple_fn fn = adm_decouple_s123;
+#if ARCH_X86
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX2)
         fn = adm_decouple_s123_avx2;
 #if HAVE_AVX512
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_decouple_s123_avx512;
 #endif
-    return fn;
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_decouple_s123_neon;
 #else
     (void) cpu_flags;
-    return 0;
 #endif
+    return fn;
 }
 
 static adm_dwt2_s123_fn get_dwt2_s123_combined(unsigned cpu_flags)
 {
-#if ARCH_X86
     adm_dwt2_s123_fn fn = adm_dwt2_s123_combined;
+#if ARCH_X86
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX2)
         fn = adm_dwt2_s123_combined_avx2;
 #if HAVE_AVX512
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_dwt2_s123_combined_avx512;
 #endif
-    return fn;
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_dwt2_s123_combined_neon;
 #else
     (void) cpu_flags;
-    return 0;
 #endif
+    return fn;
 }
 
 static adm_csf_den_scale_fn get_csf_den_scale(unsigned cpu_flags)
 {
-#if ARCH_X86
     adm_csf_den_scale_fn fn = adm_csf_den_scale;
+#if ARCH_X86
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX2)
         fn = adm_csf_den_scale_avx2;
 #if HAVE_AVX512
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_csf_den_scale_avx512;
 #endif
-    return fn;
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_csf_den_scale_neon;
 #else
     (void) cpu_flags;
-    return 0;
 #endif
+    return fn;
 }
 
 static adm_csf_den_s123_fn get_csf_den_s123(unsigned cpu_flags)
 {
-#if ARCH_X86
     adm_csf_den_s123_fn fn = adm_csf_den_s123;
+#if ARCH_X86
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX2)
         fn = adm_csf_den_s123_avx2;
 #if HAVE_AVX512
     if (cpu_flags & VMAF_X86_CPU_FLAG_AVX512)
         fn = adm_csf_den_s123_avx512;
 #endif
-    return fn;
+#elif ARCH_AARCH64
+    if (cpu_flags & VMAF_ARM_CPU_FLAG_NEON)
+        fn = adm_csf_den_s123_neon;
 #else
     (void) cpu_flags;
-    return 0;
 #endif
+    return fn;
 }
 
 static void fill_band(int16_t *band, int rows, int stride)
